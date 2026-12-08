@@ -95,7 +95,8 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
 .caixa{background:var(--bg);border:4px double var(--fg);box-shadow:0 0 22px var(--glow), inset 0 0 22px rgba(0,0,0,.6);
   width:min(64ch, 100%);max-height:88vh;display:flex;flex-direction:column;padding:.2em 0 .5em;font-size:clamp(17px, calc(var(--tam) * .82), 28px);line-height:1.3}
 .caixa .tit{align-self:center;margin-top:-.9em;background:var(--bg);padding:0 1ch;letter-spacing:.08em}
-.caixa .txt{padding:.4em 2ch .5em;white-space:pre-wrap;color:var(--fg)}
+.caixa .txt{padding:.4em 2ch .5em;white-space:pre-wrap;color:var(--fg);flex:0 1 auto;min-height:3em;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--dim) transparent}
+.caixa .itens{flex:0 0 auto;max-height:60vh}
 .caixa .txt.fraco{color:var(--dim)}
 .caixa .filtro{padding:0 2ch .3em;color:var(--dim)}
 .caixa .itens{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--dim) transparent}
@@ -143,6 +144,7 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
 <script>
 // Cópia do próprio HTML, tirada antes de qualquer mudança na página, para ir junto no .zip.
 const FONTE_HTML = '<!doctype html>\n' + document.documentElement.outerHTML;
+const VERSAO = '2026.12.07-c';
 const NOME_HTML = (decodeURIComponent(location.pathname.split('/').pop() || '').match(/\.html?$/i) ? decodeURIComponent(location.pathname.split('/').pop()) : 'fosforo.html');
 
 /* ---------- utilidades ---------- */
@@ -999,7 +1001,9 @@ async function terminarImportacao(msg){
 }
 async function trocarPasta(){ await enfileirar(() => gravarAtual()); const b = await escolherArmazenamento(true); if (b) await comecar(b); }
 async function ajuda(){
-  await mostrar('AJUDA', `ESC ou ⌘.   menu
+  const texto = `Fósforo, versão ${VERSAO}
+
+ESC ou ⌘.   menu (ou toque em ESC MENU)
 ⌘S / Ctrl+S grava agora (ele grava sozinho)
 ⌘P / Ctrl+P prévia em Markdown
 TAB         tabulação
@@ -1012,8 +1016,8 @@ Letras: a VT323 vem dentro do editor; outras ficam em
 fontes/ (.woff2, .woff, .ttf ou .otf) e entram na lista.
 Sons: a máquina manual vem dentro do editor. Arquivos em
 sons/manual/ ou sons/eletrica/ (key, space, return, bell,
-feed) valem mais. Sem nenhum, o som é sintetizado.`);
-  const op = await escolher('AJUDA', [{ tecla: 'D', rotulo: 'Diagnóstico do cursor em bloco', valor: diagnosticoCursor }, { tecla: 'V', rotulo: 'Voltar', valor: null }], { sel: 1 });
+feed) valem mais. Sem nenhum, o som é sintetizado.`;
+  const op = await escolher('AJUDA', [{ tecla: 'D', rotulo: 'Diagnóstico do cursor em bloco', valor: diagnosticoCursor }, { tecla: 'V', rotulo: 'Voltar', valor: null }], { texto, sel: 1 });
   if (op && op.valor) await op.valor();
 }
 // Mede, no aparelho, se o espelho quebra as linhas onde a caixa de texto quebra. Serve para achar a causa
@@ -1111,7 +1115,7 @@ async function comecar(b){
 }
 async function iniciar(){
   aplicarCfg();
-  await digitar(['FÓSFORO 1.0', '', 'MEMÓRIA ........ OK', 'TECLADO ........ OK', 'FÓSFORO ........ ' + ({ verde: 'VERDE', ambar: 'ÂMBAR', branco: 'BRANCO' })[cfg.tema], '']);
+  await digitar(['FÓSFORO ' + VERSAO, '', 'MEMÓRIA ........ OK', 'TECLADO ........ OK', 'FÓSFORO ........ ' + ({ verde: 'VERDE', ambar: 'ÂMBAR', branco: 'BRANCO' })[cfg.tema], '']);
   const modo = localStorage.getItem('fosforo.modo');
   try {
     if (modo === 'navegador') return await comecar(new PastaNavegador());

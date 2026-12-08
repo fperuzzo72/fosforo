@@ -1,10 +1,10 @@
 // Fósforo: guarda o editor no aparelho para abrir sem internet.
 // Rede primeiro (para receber atualizações), cópia guardada quando não há conexão.
-const CACHE = 'fosforo-v1';
+const CACHE = 'fosforo-v2';
 const ARQUIVOS = ['./', './index.html', './fosforo.html', './icone-180.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS.map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -16,7 +16,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  const daRede = fetch(e.request).then(r => {
+  // no-cache: sempre pergunta ao servidor se há versão nova, sem aceitar a cópia guardada pelo navegador.
+  // Pelo endereço, porque um pedido de navegação não aceita outras opções de cache.
+  const daRede = fetch(u.href, { cache: 'no-cache', credentials: 'same-origin' }).then(r => {
     if (r.ok){ const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); }
     return r;
   });

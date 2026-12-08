@@ -36,6 +36,8 @@
 html[data-tema=ambar]{ --fg:#ffb21e; --bg:#130900; --dim:rgba(255,178,30,.45); --glow:rgba(255,140,0,.55); }
 html[data-tema=branco]{ --fg:#e4ecff; --bg:#07090d; --dim:rgba(228,236,255,.42); --glow:rgba(170,195,255,.45); }
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+textarea.folha{-webkit-appearance:none;appearance:none;border-radius:0}
 html,body{margin:0;height:100%;background:#000;color:var(--fg);overflow:hidden}
 body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antialiased}
 ::selection{background:var(--fg);color:var(--bg);text-shadow:none}
@@ -330,15 +332,18 @@ async function carregarFontes(){
   fontesPasta.sort();
 }
 const PADRAO = { tema: 'verde', fonte: 'VT323', tamanho: 28, entrelinha: 1.3, largura: 72, sons: 'manual', volume: 50, brilho: 1,
-  varredura: true, vinheta: true, cintilacao: false, bloco: true, maquina: true, hemingway: false, lembreteBackup: 7 };
+  varredura: true, vinheta: true, cintilacao: false, bloco: 'auto', maquina: true, hemingway: false, lembreteBackup: 7 };
 let cfg = Object.assign({}, PADRAO, JSON.parse(localStorage.getItem('fosforo.cfg') || '{}'));
+// Versão 2 da configuração: o cursor em bloco passou a ser automático (desligado em telas de toque).
+function migrarCfg(c){ if ((c.versaoCfg || 1) < 2){ if (c.bloco === true) c.bloco = 'auto'; c.versaoCfg = 2; } return c; }
+migrarCfg(cfg);
 function aplicarCfg(){
   const r = document.documentElement, s = r.style;
   r.dataset.tema = cfg.tema;
   s.setProperty('--fonte', cssFonte(cfg.fonte)); s.setProperty('--tam', cfg.tamanho + 'px');
   s.setProperty('--entre', cfg.entrelinha); s.setProperty('--largura', cfg.largura + 'ch'); s.setProperty('--brilho', cfg.brilho);
   r.classList.toggle('sem-varredura', !cfg.varredura); r.classList.toggle('sem-vinheta', !cfg.vinheta); r.classList.toggle('cintila', cfg.cintilacao);
-  ed.style.caretColor = cfg.bloco ? 'transparent' : 'var(--fg)';
+  ed.style.caretColor = usarBloco() ? 'transparent' : 'var(--fg)';
   localStorage.setItem('fosforo.cfg', JSON.stringify(cfg));
   agendarCursor(); atualizarStatus();
 }
@@ -628,12 +633,36 @@ setInterval(() => { if (atual && ((atual.meta && atual.meta.tipo === 'minutos') 
 /* ---------- cursor em bloco e rolagem de máquina ---------- */
 let rafC = 0, rolarPend = false;
 function agendarCursor(rolar){ if (rolar) rolarPend = true; if (!rafC) rafC = requestAnimationFrame(() => { rafC = 0; posicionarCursor(rolarPend); rolarPend = false; }); }
+// A caixa de texto não diz onde está o cursor, então ele é desenhado sobre uma cópia invisível do texto (o espelho).
+// Para o bloco cair no lugar certo, o espelho precisa quebrar as linhas nos mesmos pontos que a caixa.
+// Largura em pixels não basta: o Safari do iPad tem margem interna própria na caixa. Por isso medimos quantas
+// colunas cabem de fato na caixa (com uma caixa de prova) e damos ao espelho exatamente essa largura.
+let calibragem = { chave: '', largura: 0 };
+function larguraEspelho(){
+  const cs = getComputedStyle(ed), chave = [ed.clientWidth, cs.fontFamily, cs.fontSize, cs.lineHeight].join('|');
+  if (chave === calibragem.chave) return calibragem.largura;
+  const prova = document.createElement('textarea'); prova.className = 'folha'; prova.tabIndex = -1; prova.setAttribute('aria-hidden', 'true');
+  Object.assign(prova.style, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', width: ed.clientWidth + 'px', height: '0', padding: '0', overflow: 'hidden' });
+  ed.parentNode.appendChild(prova);
+  const lh = parseFloat(getComputedStyle(prova).lineHeight) || parseFloat(cs.fontSize) * 1.3;
+  const cabe = n => { prova.value = 'x'.repeat(n); return prova.scrollHeight < lh * 1.5; };
+  let lo = 1, hi = 600;
+  while (lo < hi){ const m = (lo + hi + 1) >> 1; if (cabe(m)) lo = m; else hi = m - 1; }
+  prova.remove();
+  espelho.style.width = '100000px'; espelho.textContent = '';
+  const amostra = document.createElement('span'); amostra.textContent = 'x'.repeat(100); espelho.appendChild(amostra);
+  const cw = amostra.getBoundingClientRect().width / 100;
+  calibragem = { chave, largura: cw > 0 ? lo * cw + cw / 2 : ed.clientWidth, colunas: lo };
+  return calibragem.largura;
+}
+function usarBloco(){ return cfg.bloco === true || (cfg.bloco === 'auto' && !(navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)); }
 function posicionarCursor(rolar){
-  const precisa = cfg.bloco || (rolar && cfg.maquina);
-  const vis = cfg.bloco && document.activeElement === ed && ed.selectionStart === ed.selectionEnd && !janelaAberta;
+  const bloco = usarBloco();
+  const precisa = bloco || (rolar && cfg.maquina);
+  const vis = bloco && document.activeElement === ed && ed.selectionStart === ed.selectionEnd && !janelaAberta;
   if (!precisa){ cursorEl.style.display = 'none'; return; }
   const pos = ed.selectionEnd, v = ed.value, ch = v[pos];
-  espelho.style.width = ed.clientWidth + 'px';
+  espelho.style.width = larguraEspelho() + 'px';
   espelho.textContent = v.slice(0, pos);
   const s = document.createElement('span'); s.textContent = (!ch || ch === '\n' || ch === '\t') ? ' ' : ch; espelho.appendChild(s);
   if (rolar && cfg.maquina) ed.scrollTop = Math.max(0, s.offsetTop + s.offsetHeight / 2 - ed.clientHeight * 0.42);
@@ -809,7 +838,7 @@ const OPC = [
   ['varredura', 'Linhas de varredura', [true, false]],
   ['vinheta', 'Bordas escuras', [true, false]],
   ['cintilacao', 'Cintilação', [false, true]],
-  ['bloco', 'Cursor em bloco', [true, false]],
+  ['bloco', 'Cursor em bloco', ['auto', true, false], { auto: 'automático (não no toque)' }],
   ['maquina', 'Rolagem de máquina', [true, false]],
   ['lembreteBackup', 'Lembrar do backup (navegador)', [1, 3, 7, 14, 30, 9999], { 1: 'todo dia', 3: 'a cada 3 dias', 7: 'toda semana', 14: 'a cada 2 semanas', 30: 'todo mês', 9999: 'nunca' }],
 ];
@@ -922,7 +951,7 @@ async function importarZip(){
     const guarda = `lixeira/antes-da-restauracao-${carimbo()}/`;
     for (const c of await percorrer(B)){ if (c.startsWith('lixeira/')) continue; const d = await B.ler(c, true); if (d){ await B.gravar(guarda + c, d); await B.apagar(c); } }
     for (const x of lista) await B.gravar(x.c, x.d);
-    if (B.tipo === 'navegador') try { const c = await B.ler('config.json'); if (c){ cfg = Object.assign({}, PADRAO, JSON.parse(c)); } } catch (e){}
+    if (B.tipo === 'navegador') try { const c = await B.ler('config.json'); if (c){ cfg = migrarCfg(Object.assign({}, PADRAO, JSON.parse(c))); } } catch (e){}
     await terminarImportacao(`Backup restaurado: ${nTextos} texto(s).`);
     return;
   }
@@ -1015,7 +1044,7 @@ async function criarBoasVindas(){
 }
 async function comecar(b){
   B = b; atual = null;
-  try { const c = await B.ler('config.json'); if (c) cfg = Object.assign({}, PADRAO, JSON.parse(c)); } catch (e){}
+  try { const c = await B.ler('config.json'); if (c) cfg = migrarCfg(Object.assign({}, PADRAO, JSON.parse(c))); } catch (e){}
   await carregarFontes().catch(e => console.warn(e));
   aplicarCfg(); await carregarEstat(); docs = await carregarLista();
   if (Som.ctx) Som.carregar(cfg.sons); else Som.carregado = '';

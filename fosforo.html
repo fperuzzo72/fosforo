@@ -146,7 +146,7 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
 <script>
 // Cópia do próprio HTML, tirada antes de qualquer mudança na página, para ir junto no .zip.
 const FONTE_HTML = '<!doctype html>\n' + document.documentElement.outerHTML;
-const VERSAO = '2026.12.07-e';
+const VERSAO = '2026.12.07-f';
 const NOME_HTML = (decodeURIComponent(location.pathname.split('/').pop() || '').match(/\.html?$/i) ? decodeURIComponent(location.pathname.split('/').pop()) : 'fosforo.html');
 
 /* ---------- utilidades ---------- */
@@ -656,8 +656,52 @@ function larguraEspelho(){
   espelho.style.width = '100000px'; espelho.textContent = '';
   const amostra = document.createElement('span'); amostra.textContent = 'x'.repeat(100); espelho.appendChild(amostra);
   const cw = amostra.getBoundingClientRect().width / 100;
-  calibragem = { chave, largura: cw > 0 ? lo * cw + cw / 2 : ed.clientWidth, colunas: lo };
+  // Altura de uma linha e de duas, na caixa de prova e no espelho, para contar linhas pela altura.
+  prova.style.height = '0'; ed.parentNode.appendChild(prova);
+  prova.value = 'x'; const c1 = prova.scrollHeight; prova.value = 'x\nx'; const c2 = prova.scrollHeight; prova.remove();
+  espelho.style.paddingTop = espelho.style.paddingBottom = '0';
+  espelho.textContent = 'x'; const e1 = espelho.offsetHeight; espelho.textContent = 'x\nx'; const e2 = espelho.offsetHeight;
+  espelho.style.paddingTop = espelho.style.paddingBottom = '';
+  const ajuste = (lerAjustes()[chave] | 0);
+  calibragem = { chave, cw, colunas: lo, ajuste, c1, lc: c2 - c1, e1, le: e2 - e1, largura: 0 };
+  calibragem.largura = cw > 0 ? (lo + ajuste) * cw + cw / 2 : ed.clientWidth;
   return calibragem.largura;
+}
+// A caixa de prova não é a caixa de verdade: no iPad, a caixa em que se escreve cabe uma coluna a menos que a prova
+// (a palavra que chega à 71ª coluna desce na caixa e não no espelho). Por isso o editor confere a caixa de verdade:
+// conta as linhas dela e as do espelho com o texto inteiro e, se não baterem, ajusta as colunas do espelho.
+// O ajuste fica guardado para cada largura de caixa e tamanho de letra.
+function lerAjustes(){ try { return JSON.parse(localStorage.getItem('fosforo.ajusteCursor') || '{}'); } catch (e){ return {}; } }
+function gravarAjuste(chave, a){ const t = lerAjustes(); if (a) t[chave] = a; else delete t[chave]; try { localStorage.setItem('fosforo.ajusteCursor', JSON.stringify(t)); } catch (e){} }
+function linhasPelaAltura(el, alt, um, lh){ const c = getComputedStyle(el); return 1 + Math.round((alt - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - um) / (lh || 1)); }
+function linhasDaCaixa(){
+  // Com altura zero, a altura de rolagem é a do conteúdo. Tudo acontece antes de a tela ser redesenhada.
+  const st = ed.scrollTop, alt = ed.style.height; ed.style.height = '0px';
+  const h = ed.scrollHeight; ed.style.height = alt; if (ed.scrollTop !== st) ed.scrollTop = st;
+  return linhasPelaAltura(ed, h, calibragem.c1, calibragem.lc);
+}
+function linhasDoEspelho(){
+  const v = ed.value; espelho.textContent = (!v || v.endsWith('\n')) ? v + '\u200b' : v;
+  return linhasPelaAltura(espelho, espelho.offsetHeight, calibragem.e1, calibragem.le);
+}
+let conferido = { v: null, chave: '' };
+function conferirQuebras(){
+  larguraEspelho();
+  if (conferido.v === ed.value && conferido.chave === calibragem.chave) return;
+  conferido = { v: ed.value, chave: calibragem.chave };
+  if (!(calibragem.cw > 0) || !(calibragem.lc > 0) || !(calibragem.le > 0)) return;
+  const real = linhasDaCaixa(), base = calibragem.ajuste;
+  const largura = a => (calibragem.colunas + a) * calibragem.cw + calibragem.cw / 2;
+  espelho.style.width = largura(base) + 'px';
+  let esp = linhasDoEspelho();
+  if (esp === real) return;
+  const passo = real > esp ? -1 : 1; // caixa com mais linhas: o espelho está largo demais
+  for (let a = base + passo; Math.abs(a) <= 3; a += passo){
+    espelho.style.width = largura(a) + 'px'; esp = linhasDoEspelho();
+    if (esp === real){ calibragem.ajuste = a; calibragem.largura = largura(a); gravarAjuste(calibragem.chave, a); return; }
+    if ((passo < 0 && esp < real) || (passo > 0 && esp > real)) break; // passou do ponto: fica como estava
+  }
+  espelho.style.width = calibragem.largura + 'px';
 }
 let espelhoVisivel = false; // diagnóstico: desenha o espelho em vermelho por cima do texto
 function usarBloco(){ return cfg.bloco === true || (cfg.bloco === 'auto' && !(navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)); }
@@ -666,11 +710,14 @@ function posicionarCursor(rolar){
   const precisa = bloco || espelhoVisivel || (rolar && cfg.maquina);
   const vis = bloco && document.activeElement === ed && ed.selectionStart === ed.selectionEnd && !janelaAberta;
   if (!precisa){ cursorEl.style.display = 'none'; return; }
+  conferirQuebras();
   const pos = ed.selectionEnd, v = ed.value, ch = v[pos];
   espelho.style.width = larguraEspelho() + 'px';
   espelho.textContent = v.slice(0, pos);
   const vazio = !ch || ch === '\n' || ch === '\t';
-  const s = document.createElement('span'); s.textContent = vazio ? '\u00a0' : ch; espelho.appendChild(s);
+  // No fim do texto ou da linha, o lugar do bloco é um espaço comum: ele fica pendurado no fim da linha, como o cursor
+  // da caixa. Um espaço inseparável grudava na palavra e, com a linha cheia, descia com ela para a linha de baixo.
+  const s = document.createElement('span'); s.textContent = vazio ? ' ' : ch; espelho.appendChild(s);
   // O resto do parágrafo também vai para o espelho: sem ele, uma palavra que a caixa leva para a linha de baixo
   // ficava na linha de cima no espelho, e o bloco ia parar no fim da linha errada.
   const fimPar = v.indexOf('\n', pos), resto = v.slice(pos + (vazio ? 0 : 1), espelhoVisivel || fimPar < 0 ? v.length : fimPar);
@@ -679,8 +726,8 @@ function posicionarCursor(rolar){
   if (rolar && cfg.maquina) ed.scrollTop = Math.max(0, s.offsetTop + s.offsetHeight / 2 - ed.clientHeight * 0.42);
   const top = s.offsetTop - ed.scrollTop;
   if (!vis || top < -s.offsetHeight || top > ed.clientHeight){ cursorEl.style.display = 'none'; return; }
-  Object.assign(cursorEl.style, { display: 'block', left: s.offsetLeft + 'px', top: top + 'px', width: s.offsetWidth + 'px', height: s.offsetHeight + 'px', lineHeight: s.offsetHeight + 'px' });
-  cursorEl.textContent = s.textContent;
+  Object.assign(cursorEl.style, { display: 'block', left: s.offsetLeft + 'px', top: top + 'px', width: (vazio && calibragem.cw > 0 ? calibragem.cw : s.offsetWidth) + 'px', height: s.offsetHeight + 'px', lineHeight: s.offsetHeight + 'px' });
+  cursorEl.textContent = vazio ? '\u00a0' : ch;
 }
 function reiniciarPisca(){ cursorEl.classList.remove('pisca'); void cursorEl.offsetWidth; cursorEl.classList.add('pisca'); }
 function focar(){ if (!janelaAberta && !document.documentElement.classList.contains('em-previa')) ed.focus({ preventScroll: true }); agendarCursor(); }
@@ -1056,9 +1103,11 @@ async function diagnosticoCursor(){
     espelho.style.paddingTop = ''; espelho.style.paddingBottom = '';
     return { dif, primeira };
   };
+  const ajusteAntes = calibragem.ajuste; conferido.v = null; conferirQuebras();
+  espelho.style.width = calibragem.largura + 'px'; const linhasEsp = linhasDoEspelho(), linhasReal = linhasDaCaixa();
   const sem = medir(ed.clientWidth), com = medir(larg);
   espelho.style.lineBreak = cs.lineBreak; const comLB = medir(larg); espelho.style.lineBreak = '';
-  prova.remove(); calibragem.chave = ''; agendarCursor();
+  prova.remove(); agendarCursor();
   const vv = window.visualViewport;
   const rel = [
     'FÓSFORO, DIAGNÓSTICO DO CURSOR',
@@ -1067,7 +1116,8 @@ async function diagnosticoCursor(){
     `cursor em bloco: ${cfg.bloco} → ${usarBloco() ? 'bloco' : 'sistema'} · letra ${cfg.fonte} ${cfg.tamanho}px`,
     `caixa: clientWidth ${ed.clientWidth}, offsetWidth ${ed.offsetWidth}, scrollWidth ${ed.scrollWidth}`,
     `prova: 1 linha ${h1}px, 2 linhas ${h2}px (linha ${h2 - h1}px; css ${cs.lineHeight})`,
-    `calibragem: ${calibragem.colunas} colunas, espelho ${larg.toFixed(2)}px (caixa ${ed.clientWidth}px)`,
+    `calibragem: ${calibragem.colunas} colunas na caixa de prova, espelho ${larg.toFixed(2)}px (caixa ${ed.clientWidth}px)`,
+    `caixa de verdade: ${linhasReal} linhas, espelho ${linhasEsp} · ajuste ${calibragem.ajuste >= 0 ? '+' : ''}${calibragem.ajuste} coluna(s)${ajusteAntes !== calibragem.ajuste ? ' (mudou agora)' : ''} → ${calibragem.colunas + calibragem.ajuste} colunas`,
     `palavras medidas: ${fins.length}`,
     `fora do lugar sem calibrar: ${sem.dif}${sem.primeira ? ' · 1ª: ' + sem.primeira : ''}`,
     `fora do lugar calibrado: ${com.dif}${com.primeira ? ' · 1ª: ' + com.primeira : ''}`,

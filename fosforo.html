@@ -146,7 +146,7 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
 <script>
 // Cópia do próprio HTML, tirada antes de qualquer mudança na página, para ir junto no .zip.
 const FONTE_HTML = '<!doctype html>\n' + document.documentElement.outerHTML;
-const VERSAO = '2026.12.07-f';
+const VERSAO = '2026.12.07-g';
 const NOME_HTML = (decodeURIComponent(location.pathname.split('/').pop() || '').match(/\.html?$/i) ? decodeURIComponent(location.pathname.split('/').pop()) : 'fosforo.html');
 
 /* ---------- utilidades ---------- */
@@ -336,10 +336,14 @@ async function carregarFontes(){
   fontesPasta.sort();
 }
 const PADRAO = { tema: 'verde', fonte: 'VT323', tamanho: 28, entrelinha: 1.3, largura: 72, sons: 'manual', volume: 50, brilho: 1,
-  varredura: true, vinheta: true, cintilacao: false, bloco: 'auto', maquina: true, hemingway: false, lembreteBackup: 7 };
+  varredura: true, vinheta: true, cintilacao: false, bloco: true, maquina: true, hemingway: false, lembreteBackup: 7 };
 let cfg = Object.assign({}, PADRAO, JSON.parse(localStorage.getItem('fosforo.cfg') || '{}'));
-// Versão 2 da configuração: o cursor em bloco passou a ser automático (desligado em telas de toque).
-function migrarCfg(c){ if ((c.versaoCfg || 1) < 2){ if (c.bloco === true) c.bloco = 'auto'; c.versaoCfg = 2; } return c; }
+// Versão 2 da configuração: o cursor em bloco ganhou o modo automático (desligado em telas de toque).
+// Versão 3: o bloco passou a cair no lugar certo no iPad, e o automático voltou a ser simplesmente ligado.
+function migrarCfg(c){
+  if ((c.versaoCfg || 1) < 3){ if (c.bloco === 'auto') c.bloco = true; c.versaoCfg = 3; }
+  return c;
+}
 migrarCfg(cfg);
 function aplicarCfg(){
   const r = document.documentElement, s = r.style;
@@ -704,7 +708,7 @@ function conferirQuebras(){
   espelho.style.width = calibragem.largura + 'px';
 }
 let espelhoVisivel = false; // diagnóstico: desenha o espelho em vermelho por cima do texto
-function usarBloco(){ return cfg.bloco === true || (cfg.bloco === 'auto' && !(navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)); }
+function usarBloco(){ return cfg.bloco !== false; }
 function posicionarCursor(rolar){
   const bloco = usarBloco();
   const precisa = bloco || espelhoVisivel || (rolar && cfg.maquina);
@@ -896,7 +900,7 @@ const OPC = [
   ['varredura', 'Linhas de varredura', [true, false]],
   ['vinheta', 'Bordas escuras', [true, false]],
   ['cintilacao', 'Cintilação', [false, true]],
-  ['bloco', 'Cursor em bloco', ['auto', true, false], { auto: 'automático (não no toque)' }],
+  ['bloco', 'Cursor em bloco', [true, false]],
   ['maquina', 'Rolagem de máquina', [true, false]],
   ['lembreteBackup', 'Lembrar do backup (navegador)', [1, 3, 7, 14, 30, 9999], { 1: 'todo dia', 3: 'a cada 3 dias', 7: 'toda semana', 14: 'a cada 2 semanas', 30: 'todo mês', 9999: 'nunca' }],
 ];
@@ -1106,7 +1110,6 @@ async function diagnosticoCursor(){
   const ajusteAntes = calibragem.ajuste; conferido.v = null; conferirQuebras();
   espelho.style.width = calibragem.largura + 'px'; const linhasEsp = linhasDoEspelho(), linhasReal = linhasDaCaixa();
   const sem = medir(ed.clientWidth), com = medir(larg);
-  espelho.style.lineBreak = cs.lineBreak; const comLB = medir(larg); espelho.style.lineBreak = '';
   prova.remove(); agendarCursor();
   const vv = window.visualViewport;
   const rel = [
@@ -1121,7 +1124,6 @@ async function diagnosticoCursor(){
     `palavras medidas: ${fins.length}`,
     `fora do lugar sem calibrar: ${sem.dif}${sem.primeira ? ' · 1ª: ' + sem.primeira : ''}`,
     `fora do lugar calibrado: ${com.dif}${com.primeira ? ' · 1ª: ' + com.primeira : ''}`,
-    `fora do lugar calibrado + line-break da caixa (${cs.lineBreak}): ${comLB.dif}${comLB.primeira ? ' · 1ª: ' + comLB.primeira : ''}`,
     difs.length ? 'estilos diferentes entre caixa e espelho:\n' + difs.join('\n') : 'estilos da caixa e do espelho: iguais',
   ].join('\n');
   aviso('');

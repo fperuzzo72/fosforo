@@ -61,6 +61,8 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
   caret-color:var(--fg);scrollbar-width:none;text-shadow:inherit}
 #editor::-webkit-scrollbar{display:none}
 #espelho{position:absolute;top:0;left:0;visibility:hidden;pointer-events:none}
+.ver-espelho #espelho{visibility:visible;color:rgba(255,40,40,.75);text-shadow:none;z-index:3}
+.ver-espelho #espelho span{background:rgba(255,40,40,.35)}
 #cursor{position:absolute;display:none;background:var(--fg);color:var(--bg);text-shadow:none;box-shadow:0 0 8px var(--glow);
   pointer-events:none;white-space:pre;overflow:hidden;opacity:.92}
 #cursor.pisca{animation:piscar 1.06s steps(1) infinite}
@@ -144,7 +146,7 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
 <script>
 // Cópia do próprio HTML, tirada antes de qualquer mudança na página, para ir junto no .zip.
 const FONTE_HTML = '<!doctype html>\n' + document.documentElement.outerHTML;
-const VERSAO = '2026.12.07-c';
+const VERSAO = '2026.12.07-d';
 const NOME_HTML = (decodeURIComponent(location.pathname.split('/').pop() || '').match(/\.html?$/i) ? decodeURIComponent(location.pathname.split('/').pop()) : 'fosforo.html');
 
 /* ---------- utilidades ---------- */
@@ -654,19 +656,27 @@ function larguraEspelho(){
   espelho.style.width = '100000px'; espelho.textContent = '';
   const amostra = document.createElement('span'); amostra.textContent = 'x'.repeat(100); espelho.appendChild(amostra);
   const cw = amostra.getBoundingClientRect().width / 100;
+  espelho.style.lineBreak = cs.lineBreak; espelho.style.webkitLineBreak = cs.webkitLineBreak || '';
   calibragem = { chave, largura: cw > 0 ? lo * cw + cw / 2 : ed.clientWidth, colunas: lo };
   return calibragem.largura;
 }
+let espelhoVisivel = false; // diagnóstico: desenha o espelho em vermelho por cima do texto
 function usarBloco(){ return cfg.bloco === true || (cfg.bloco === 'auto' && !(navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches)); }
 function posicionarCursor(rolar){
   const bloco = usarBloco();
-  const precisa = bloco || (rolar && cfg.maquina);
+  const precisa = bloco || espelhoVisivel || (rolar && cfg.maquina);
   const vis = bloco && document.activeElement === ed && ed.selectionStart === ed.selectionEnd && !janelaAberta;
   if (!precisa){ cursorEl.style.display = 'none'; return; }
   const pos = ed.selectionEnd, v = ed.value, ch = v[pos];
   espelho.style.width = larguraEspelho() + 'px';
   espelho.textContent = v.slice(0, pos);
-  const s = document.createElement('span'); s.textContent = (!ch || ch === '\n' || ch === '\t') ? ' ' : ch; espelho.appendChild(s);
+  const vazio = !ch || ch === '\n' || ch === '\t';
+  const s = document.createElement('span'); s.textContent = vazio ? '\u00a0' : ch; espelho.appendChild(s);
+  // O resto do parágrafo também vai para o espelho: sem ele, uma palavra que a caixa leva para a linha de baixo
+  // ficava na linha de cima no espelho, e o bloco ia parar no fim da linha errada.
+  const fimPar = v.indexOf('\n', pos), resto = v.slice(pos + (vazio ? 0 : 1), espelhoVisivel || fimPar < 0 ? v.length : fimPar);
+  espelho.appendChild(document.createTextNode(resto));
+  espelho.style.transform = espelhoVisivel ? `translateY(${-ed.scrollTop}px)` : '';
   if (rolar && cfg.maquina) ed.scrollTop = Math.max(0, s.offsetTop + s.offsetHeight / 2 - ed.clientHeight * 0.42);
   const top = s.offsetTop - ed.scrollTop;
   if (!vis || top < -s.offsetHeight || top > ed.clientHeight){ cursorEl.style.display = 'none'; return; }
@@ -1064,7 +1074,9 @@ async function diagnosticoCursor(){
     difs.length ? 'estilos diferentes entre caixa e espelho:\n' + difs.join('\n') : 'estilos da caixa e do espelho: iguais',
   ].join('\n');
   aviso('');
-  const op = await escolher('DIAGNÓSTICO', [{ tecla: 'C', rotulo: 'Copiar o resultado', valor: 'copiar' }, { tecla: 'V', rotulo: 'Voltar', valor: null }], { texto: rel });
+  const op = await escolher('DIAGNÓSTICO', [{ tecla: 'C', rotulo: 'Copiar o resultado', valor: 'copiar' },
+    { tecla: 'E', rotulo: espelhoVisivel ? 'Esconder o espelho' : 'Mostrar o espelho em vermelho por cima do texto', valor: 'espelho' }, { tecla: 'V', rotulo: 'Voltar', valor: null }], { texto: rel });
+  if (op && op.valor === 'espelho'){ espelhoVisivel = !espelhoVisivel; document.documentElement.classList.toggle('ver-espelho', espelhoVisivel); agendarCursor(); return; }
   if (op && op.valor === 'copiar'){
     try { await navigator.clipboard.writeText(rel); aviso('Resultado copiado.'); }
     catch (e){ baixar('fosforo-diagnostico.txt', rel, 'text/plain'); }

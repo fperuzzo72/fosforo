@@ -146,7 +146,7 @@ body{font-family:var(--fonte);font-size:var(--tam);-webkit-font-smoothing:antial
 <script>
 // Cópia do próprio HTML, tirada antes de qualquer mudança na página, para ir junto no .zip.
 const FONTE_HTML = '<!doctype html>\n' + document.documentElement.outerHTML;
-const VERSAO = '2026.12.07-d';
+const VERSAO = '2026.12.07-e';
 const NOME_HTML = (decodeURIComponent(location.pathname.split('/').pop() || '').match(/\.html?$/i) ? decodeURIComponent(location.pathname.split('/').pop()) : 'fosforo.html');
 
 /* ---------- utilidades ---------- */
@@ -656,7 +656,6 @@ function larguraEspelho(){
   espelho.style.width = '100000px'; espelho.textContent = '';
   const amostra = document.createElement('span'); amostra.textContent = 'x'.repeat(100); espelho.appendChild(amostra);
   const cw = amostra.getBoundingClientRect().width / 100;
-  espelho.style.lineBreak = cs.lineBreak; espelho.style.webkitLineBreak = cs.webkitLineBreak || '';
   calibragem = { chave, largura: cw > 0 ? lo * cw + cw / 2 : ed.clientWidth, colunas: lo };
   return calibragem.largura;
 }
@@ -1058,6 +1057,7 @@ async function diagnosticoCursor(){
     return { dif, primeira };
   };
   const sem = medir(ed.clientWidth), com = medir(larg);
+  espelho.style.lineBreak = cs.lineBreak; const comLB = medir(larg); espelho.style.lineBreak = '';
   prova.remove(); calibragem.chave = ''; agendarCursor();
   const vv = window.visualViewport;
   const rel = [
@@ -1071,6 +1071,7 @@ async function diagnosticoCursor(){
     `palavras medidas: ${fins.length}`,
     `fora do lugar sem calibrar: ${sem.dif}${sem.primeira ? ' · 1ª: ' + sem.primeira : ''}`,
     `fora do lugar calibrado: ${com.dif}${com.primeira ? ' · 1ª: ' + com.primeira : ''}`,
+    `fora do lugar calibrado + line-break da caixa (${cs.lineBreak}): ${comLB.dif}${comLB.primeira ? ' · 1ª: ' + comLB.primeira : ''}`,
     difs.length ? 'estilos diferentes entre caixa e espelho:\n' + difs.join('\n') : 'estilos da caixa e do espelho: iguais',
   ].join('\n');
   aviso('');

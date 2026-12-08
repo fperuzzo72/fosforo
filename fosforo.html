@@ -1013,6 +1013,58 @@ fontes/ (.woff2, .woff, .ttf ou .otf) e entram na lista.
 Sons: a máquina manual vem dentro do editor. Arquivos em
 sons/manual/ ou sons/eletrica/ (key, space, return, bell,
 feed) valem mais. Sem nenhum, o som é sintetizado.`);
+  const op = await escolher('AJUDA', [{ tecla: 'D', rotulo: 'Diagnóstico do cursor em bloco', valor: diagnosticoCursor }, { tecla: 'V', rotulo: 'Voltar', valor: null }], { sel: 1 });
+  if (op && op.valor) await op.valor();
+}
+// Mede, no aparelho, se o espelho quebra as linhas onde a caixa de texto quebra. Serve para achar a causa
+// quando o bloco sai do lugar (iPad): o resultado pode ser copiado e mandado.
+async function diagnosticoCursor(){
+  aviso('Medindo…', 20000); await espera(30);
+  const cs = getComputedStyle(ed), ce = getComputedStyle(espelho);
+  const props = ['fontFamily', 'fontSize', 'lineHeight', 'letterSpacing', 'wordSpacing', 'textIndent', 'paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth',
+    'whiteSpace', 'overflowWrap', 'wordBreak', 'lineBreak', 'hyphens', 'fontKerning', 'fontVariantLigatures', 'fontFeatureSettings', 'textRendering', 'boxSizing', 'tabSize', 'webkitTextSizeAdjust'];
+  const difs = props.filter(p => cs[p] !== ce[p]).map(p => `  ${p}: caixa=${cs[p]} | espelho=${ce[p]}`);
+  calibragem.chave = ''; const larg = larguraEspelho();
+  const prova = document.createElement('textarea'); prova.className = 'folha';
+  Object.assign(prova.style, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', width: ed.clientWidth + 'px', height: '0', paddingTop: '0', paddingBottom: '0', overflow: 'hidden' });
+  ed.parentNode.appendChild(prova);
+  prova.value = 'x'; const h1 = prova.scrollHeight; prova.value = 'x\nx'; const h2 = prova.scrollHeight;
+  const amostra = ed.value.slice(0, 4000), fins = []; amostra.replace(/\S+/g, (w, i) => { if (fins.length < 160) fins.push([i + w.length, w]); });
+  const lhCss = parseFloat(cs.lineHeight) || (h2 - h1);
+  const linhasCaixa = k => { prova.value = amostra.slice(0, k); return Math.round((prova.scrollHeight - h1) / lhCss); };
+  const medir = w => {
+    espelho.style.width = w + 'px'; espelho.style.paddingTop = '0'; espelho.style.paddingBottom = '0';
+    espelho.textContent = 'x'; const e1 = espelho.scrollHeight; espelho.textContent = 'x\nx'; const e2 = espelho.scrollHeight;
+    let dif = 0, primeira = '';
+    for (const [k, palavra] of fins){
+      espelho.textContent = amostra.slice(0, k); const le = Math.round((espelho.scrollHeight - e1) / lhCss), lc = linhasCaixa(k);
+      if (le !== lc){ dif++; if (!primeira) primeira = `"${palavra}" linha ${lc + 1} na caixa, ${le + 1} no espelho`; }
+    }
+    espelho.style.paddingTop = ''; espelho.style.paddingBottom = '';
+    return { dif, primeira };
+  };
+  const sem = medir(ed.clientWidth), com = medir(larg);
+  prova.remove(); calibragem.chave = ''; agendarCursor();
+  const vv = window.visualViewport;
+  const rel = [
+    'FÓSFORO, DIAGNÓSTICO DO CURSOR',
+    `aparelho: ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 140)}`,
+    `toque: ${navigator.maxTouchPoints} · dpr: ${devicePixelRatio} · viewport: ${innerWidth}x${innerHeight}${vv ? ` (visível ${Math.round(vv.width)}x${Math.round(vv.height)}, zoom ${vv.scale})` : ''}`,
+    `cursor em bloco: ${cfg.bloco} → ${usarBloco() ? 'bloco' : 'sistema'} · letra ${cfg.fonte} ${cfg.tamanho}px`,
+    `caixa: clientWidth ${ed.clientWidth}, offsetWidth ${ed.offsetWidth}, scrollWidth ${ed.scrollWidth}`,
+    `prova: 1 linha ${h1}px, 2 linhas ${h2}px (linha ${h2 - h1}px; css ${cs.lineHeight})`,
+    `calibragem: ${calibragem.colunas} colunas, espelho ${larg.toFixed(2)}px (caixa ${ed.clientWidth}px)`,
+    `palavras medidas: ${fins.length}`,
+    `fora do lugar sem calibrar: ${sem.dif}${sem.primeira ? ' · 1ª: ' + sem.primeira : ''}`,
+    `fora do lugar calibrado: ${com.dif}${com.primeira ? ' · 1ª: ' + com.primeira : ''}`,
+    difs.length ? 'estilos diferentes entre caixa e espelho:\n' + difs.join('\n') : 'estilos da caixa e do espelho: iguais',
+  ].join('\n');
+  aviso('');
+  const op = await escolher('DIAGNÓSTICO', [{ tecla: 'C', rotulo: 'Copiar o resultado', valor: 'copiar' }, { tecla: 'V', rotulo: 'Voltar', valor: null }], { texto: rel });
+  if (op && op.valor === 'copiar'){
+    try { await navigator.clipboard.writeText(rel); aviso('Resultado copiado.'); }
+    catch (e){ baixar('fosforo-diagnostico.txt', rel, 'text/plain'); }
+  }
 }
 
 /* ---------- partida ---------- */
